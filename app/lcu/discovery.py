@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import socket
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,16 @@ def parse_lockfile(path: Path) -> LcuCredentials:
     )
 
 
+def _active_lockfile(path: Path) -> LcuCredentials:
+    credentials = parse_lockfile(path)
+    try:
+        with socket.create_connection(("127.0.0.1", credentials.port), timeout=0.5):
+            pass
+    except (OSError, OverflowError) as exc:
+        raise LcuDiscoveryError("lockfile 对应的客户端端口已失效") from exc
+    return credentials
+
+
 def find_lockfile(lockfile_path: str | Path | None = None) -> LcuCredentials:
     if lockfile_path:
         path = Path(lockfile_path).expanduser()
@@ -53,7 +64,7 @@ def find_lockfile(lockfile_path: str | Path | None = None) -> LcuCredentials:
         if not path.is_file():
             raise LcuDiscoveryError(f"指定的 lockfile 不存在: {path}")
         try:
-            return parse_lockfile(path)
+            return _active_lockfile(path)
         except LcuDiscoveryError as exc:
             discovered = _discover_credentials_from_process(path)
             if discovered:
@@ -69,7 +80,7 @@ def find_lockfile(lockfile_path: str | Path | None = None) -> LcuCredentials:
     for path in candidates:
         if path.is_file():
             try:
-                return parse_lockfile(path)
+                return _active_lockfile(path)
             except LcuDiscoveryError as exc:
                 discovered = _discover_credentials_from_process(path)
                 if discovered:
@@ -83,7 +94,7 @@ def find_lockfile(lockfile_path: str | Path | None = None) -> LcuCredentials:
     discovered_lockfile = _discover_lockfile_from_process()
     if discovered_lockfile and discovered_lockfile.is_file():
         try:
-            return parse_lockfile(discovered_lockfile)
+            return _active_lockfile(discovered_lockfile)
         except LcuDiscoveryError as exc:
             parse_errors.append(f"{discovered_lockfile}: {exc}")
 
